@@ -219,6 +219,8 @@
 
       <section class="messages" id="messages" aria-live="polite"></section>
 
+      <div id="quota-info" style="font-size: 0.8rem; color: var(--muted); margin-bottom: 0.45rem;"></div>
+
       <form class="chat-form" id="chat-form">
         <input
           type="text"
@@ -245,8 +247,19 @@
     const chatForm = document.getElementById("chat-form");
     const questionInput = document.getElementById("question-input");
     const sendBtn = document.getElementById("send-btn");
+    const quotaInfoEl = document.getElementById("quota-info");
 
     let selectedFiles = [];
+
+    function updateQuota(remaining, limit) {
+      if (typeof remaining !== "number" || typeof limit !== "number") return;
+      quotaInfoEl.textContent = `Perguntas restantes nesta hora: ${remaining} de ${limit}`;
+      if (remaining <= 0) {
+        questionInput.disabled = true;
+        sendBtn.disabled = true;
+        questionInput.placeholder = "Limite de perguntas por hora atingido. Tente mais tarde.";
+      }
+    }
 
     function showFeedback(type, text) {
       feedbackEl.className = `feedback ${type}`;
@@ -273,7 +286,10 @@
       try {
         const res = await fetch("/api/status");
         const data = await res.json();
-        if (res.ok) renderDocuments(data.documentos || []);
+        if (res.ok) {
+          renderDocuments(data.documentos || []);
+          updateQuota(data.perguntas_restantes, data.limite_perguntas);
+        }
       } catch {
         // Silencioso na inicialização
       }
@@ -379,7 +395,11 @@
         });
         const data = await res.json();
         loadingMsg.remove();
-        if (!res.ok) throw new Error(data.detail || "Erro ao consultar documentos.");
+        if (!res.ok) {
+          if (res.status === 429) updateQuota(0, 10);
+          throw new Error(data.detail || "Erro ao consultar documentos.");
+        }
+        updateQuota(data.perguntas_restantes, data.limite_perguntas);
         appendMessage("assistant", data.resposta, data.fontes || []);
       } catch (err) {
         loadingMsg.remove();

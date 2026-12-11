@@ -1,11 +1,14 @@
 """API FastAPI para deploy serverless na Vercel."""
 
+from collections import defaultdict
 from functools import lru_cache
+import os
 from pathlib import Path
 import sys
 import tempfile
+import time
 
-from fastapi import FastAPI, File, HTTPException, UploadFile
+from fastapi import FastAPI, File, HTTPException, Request, UploadFile
 from pydantic import BaseModel
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
@@ -17,6 +20,12 @@ from rag import LLMServiceError, RAGPipeline
 from vector_store import criar_vector_store
 
 MAX_UPLOAD_BYTES = 20 * 1024 * 1024  # 20 MB
+MAX_PERGUNTAS_POR_JANELA = int(os.getenv("MAX_QUESTIONS_PER_VISITOR", "10"))
+MAX_UPLOADS_POR_JANELA = int(os.getenv("MAX_UPLOADS_PER_VISITOR", "5"))
+JANELA_SEGUNDOS = 3600  # 1 hora
+
+_historico_perguntas: dict[str, list[float]] = defaultdict(list)
+_historico_uploads: dict[str, list[float]] = defaultdict(list)
 
 app = FastAPI(title="Assistente RAG para Documentos PDF")
 
@@ -33,25 +42,75 @@ def obter_pipeline() -> RAGPipeline:
     return RAGPipeline(vector_store=criar_vector_store())
 
 
+def _obter_ip_visitante(request: Request) -> str:
+    """Obtém o IP real do visitante considerando o cabeçalho proxy da Vercel."""
+    encaminhado = request.headers.get("x-forwarded-for", "")
+    if encaminhado:
+        return encaminhado.split(",")[0].strip()
+    return request.client.host if request.client else "desconhecido"
+
+
+def _limpar_janela(registros: list[float], agora: float) -> list[float]:
+    """Mantém apenas timestamps dentro da janela ativa."""
+    limite = agora - JANELA_SEGUNDOS
+    return [ts for ts in registros if ts > limite]
+
+
+def _perguntas_restantes(ip: str) -> int:
+    """Retorna quantas perguntas restam para o visitante na janela atual."""
+    agora = time.time()
+    _historico_perguntas[ip] = _limpar_janela(_historico_perguntas[ip], agora)
+    return max(0, MAX_PERGUNTAS_POR_JANELA - len(_historico_perguntas[ip]))
+
+
+def _registrar_acao(
+    tabela: dict[str, list[float]],
+    ip: str,
+    limite: int,
+    mensagem_erro: str,
+) -> int:
+    """Valida e registra uma ação por IP dentro da janela de tempo."""
+    agora = time.time()
+    tabela[ip] = _limpar_janela(tabela[ip], agora)
+    if len(tabela[ip]) >= limite:
+        raise HTTPException(status_code=429, detail=mensagem_erro)
+    tabela[ip].append(agora)
+    return max(0, limite - len(tabela[ip]))
+
+
 @app.get("/api/status")
-def obter_status() -> dict:
-    """Retorna os documentos atualmente indexados no banco vetorial."""
+def obter_status(request: Request) -> dict:
+    """Retorna documentos indexados e cota restante do visitante."""
     try:
         pipeline = obter_pipeline()
         documentos = pipeline.vector_store.listar_documentos()
+        ip = _obter_ip_visitante(request)
         return {
             "documentos": documentos,
             "total_documentos": len(documentos),
+            "perguntas_restantes": _perguntas_restantes(ip),
+            "limite_perguntas": MAX_PERGUNTAS_POR_JANELA,
         }
     except Exception as exc:
         raise HTTPException(status_code=500, detail=str(exc)) from exc
 
 
 @app.post("/api/upload")
-async def enviar_pdfs(arquivos: list[UploadFile] = File(...)) -> dict:
+async def enviar_pdfs(
+    request: Request,
+    arquivos: list[UploadFile] = File(...),
+) -> dict:
     """Recebe PDFs, extrai texto em /tmp e indexa no banco vetorial."""
     if not arquivos:
         raise HTTPException(status_code=400, detail="Nenhum arquivo enviado.")
+
+    ip = _obter_ip_visitante(request)
+    _registrar_acao(
+        _historico_uploads,
+        ip,
+        MAX_UPLOADS_POR_JANELA,
+        f"Limite de {MAX_UPLOADS_POR_JANELA} envios por hora atingido. Tente novamente mais tarde.",
+    )
 
     pipeline = obter_pipeline()
     adicionados: list[str] = []
@@ -78,9 +137,7 @@ async def enviar_pdfs(arquivos: list[UploadFile] = File(...)) -> dict:
             try:
                 pipeline.indexar_pdf(caminho_temp)
                 adicionados.append(nome_seguro)
-            except PDFIngestionError as exc:
-                raise HTTPException(status_code=400, detail=str(exc)) from exc
-            except ValueError as exc:
+            except (PDFIngestionError, ValueError) as exc:
                 raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     documentos = pipeline.vector_store.listar_documentos()
@@ -92,8 +149,8 @@ async def enviar_pdfs(arquivos: list[UploadFile] = File(...)) -> dict:
 
 
 @app.post("/api/perguntar")
-def perguntar(payload: PerguntaPayload) -> dict:
-    """Responde uma pergunta com base nos PDFs indexados."""
+def perguntar(request: Request, payload: PerguntaPayload) -> dict:
+    """Responde uma pergunta com base nos PDFs indexados respeitando o limite por visitante."""
     texto_pergunta = payload.pergunta.strip()
     if not texto_pergunta:
         raise HTTPException(status_code=400, detail="A pergunta não pode estar vazia.")
@@ -105,6 +162,14 @@ def perguntar(payload: PerguntaPayload) -> dict:
             detail="Nenhum documento carregado ainda. Envie um PDF antes de perguntar.",
         )
 
+    ip = _obter_ip_visitante(request)
+    restantes = _registrar_acao(
+        _historico_perguntas,
+        ip,
+        MAX_PERGUNTAS_POR_JANELA,
+        f"Você atingiu o limite de {MAX_PERGUNTAS_POR_JANELA} perguntas por hora. Tente novamente mais tarde.",
+    )
+
     try:
         resposta = pipeline.responder(texto_pergunta)
     except ValueError as exc:
@@ -114,6 +179,8 @@ def perguntar(payload: PerguntaPayload) -> dict:
 
     return {
         "resposta": resposta.answer,
+        "perguntas_restantes": restantes,
+        "limite_perguntas": MAX_PERGUNTAS_POR_JANELA,
         "fontes": [
             {
                 "pagina": fonte.page,
