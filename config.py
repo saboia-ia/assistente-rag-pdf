@@ -26,7 +26,9 @@ class Settings:
 
     gemini_api_key: str = os.getenv("GEMINI_API_KEY", "").strip()
     gemini_model: str = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite").strip()
+    gemini_embedding_model: str = os.getenv("GEMINI_EMBEDDING_MODEL", "gemini-embedding-001").strip()
 
+    embedding_provider: str = os.getenv("EMBEDDING_PROVIDER", "gemini").strip().lower()
     store_provider: str = os.getenv("STORE_PROVIDER", "chroma").strip().lower()
     supabase_url: str = os.getenv("SUPABASE_URL", "").strip()
     supabase_service_role_key: str = os.getenv("SUPABASE_SERVICE_ROLE_KEY", "").strip()

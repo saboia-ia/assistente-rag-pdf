@@ -1,0 +1,4 @@
+-r requirements.txt
+streamlit==1.42.2
+sentence-transformers==3.4.1
+chromadb==1.5.9

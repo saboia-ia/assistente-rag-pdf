@@ -1,0 +1,396 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Assistente de Documentos PDF</title>
+  <style>
+    :root {
+      --bg: #0e1117;
+      --surface: #161b22;
+      --surface-alt: #1f2630;
+      --border: #30363d;
+      --text: #f0f6fc;
+      --muted: #8b949e;
+      --accent: #ff4b4b;
+      --accent-hover: #e03e3e;
+      --success-bg: #12281d;
+      --success-text: #7ee787;
+      --error-bg: #32161b;
+      --error-text: #ffa198;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+    }
+
+    .layout {
+      display: flex;
+      flex-direction: column;
+      flex: 1;
+      min-height: 100vh;
+    }
+
+    aside.sidebar {
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      padding: 1.25rem;
+      display: flex;
+      flex-direction: column;
+      gap: 1rem;
+    }
+
+    .metric-box {
+      background: var(--surface-alt);
+      border: 1px solid var(--border);
+      border-radius: 0.5rem;
+      padding: 0.75rem 1rem;
+    }
+
+    .metric-label { font-size: 0.8rem; color: var(--muted); }
+    .metric-value { font-size: 1.75rem; font-weight: 700; margin-top: 0.25rem; }
+
+    .dropzone {
+      border: 1px dashed var(--border);
+      border-radius: 0.5rem;
+      padding: 1rem;
+      text-align: center;
+      background: var(--surface-alt);
+      cursor: pointer;
+      transition: border-color 0.2s;
+    }
+
+    .dropzone.dragover, .dropzone:hover { border-color: var(--accent); }
+    .dropzone p { font-size: 0.9rem; margin-bottom: 0.25rem; }
+    .dropzone small { color: var(--muted); font-size: 0.75rem; display: block; margin-bottom: 0.75rem; }
+
+    .btn {
+      background: var(--accent);
+      color: #fff;
+      border: none;
+      border-radius: 0.5rem;
+      padding: 0.65rem 1rem;
+      font-size: 0.9rem;
+      font-weight: 600;
+      cursor: pointer;
+      width: 100%;
+    }
+
+    .btn:hover:not(:disabled) { background: var(--accent-hover); }
+    .btn:disabled { opacity: 0.55; cursor: not-allowed; }
+    .btn-secondary {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      width: auto;
+      padding: 0.45rem 0.9rem;
+      font-size: 0.85rem;
+    }
+
+    .feedback {
+      border-radius: 0.5rem;
+      padding: 0.65rem 0.85rem;
+      font-size: 0.85rem;
+      display: none;
+    }
+    .feedback.success { display: block; background: var(--success-bg); color: var(--success-text); }
+    .feedback.error { display: block; background: var(--error-bg); color: var(--error-text); }
+
+    .doc-list { list-style: none; display: flex; flex-direction: column; gap: 0.35rem; font-size: 0.85rem; color: var(--muted); }
+    .doc-list code { background: var(--surface-alt); padding: 0.15rem 0.4rem; border-radius: 0.25rem; color: var(--text); }
+
+    main.chat-area {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      padding: 1.25rem;
+      max-width: 900px;
+      width: 100%;
+      margin: 0 auto;
+    }
+
+    header.chat-header { margin-bottom: 1rem; }
+    header.chat-header h1 { font-size: 1.5rem; margin-bottom: 0.25rem; }
+    header.chat-header p { color: var(--muted); font-size: 0.9rem; }
+
+    .messages {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      gap: 0.9rem;
+      overflow-y: auto;
+      padding-bottom: 1rem;
+    }
+
+    .msg {
+      padding: 0.9rem 1rem;
+      border-radius: 0.65rem;
+      line-height: 1.5;
+      font-size: 0.95rem;
+      border: 1px solid var(--border);
+    }
+
+    .msg.user { background: var(--surface-alt); align-self: flex-end; max-width: 85%; }
+    .msg.assistant { background: var(--surface); align-self: flex-start; width: 100%; }
+
+    details.sources {
+      margin-top: 0.75rem;
+      background: var(--surface-alt);
+      border-radius: 0.5rem;
+      padding: 0.6rem 0.8rem;
+      font-size: 0.85rem;
+    }
+
+    details.sources summary { cursor: pointer; font-weight: 600; color: var(--muted); }
+    .source-item { margin-top: 0.6rem; padding-top: 0.6rem; border-top: 1px solid var(--border); }
+    .source-item p { color: var(--muted); font-size: 0.82rem; margin-top: 0.25rem; }
+
+    form.chat-form {
+      display: flex;
+      gap: 0.5rem;
+      padding-top: 0.75rem;
+      border-top: 1px solid var(--border);
+    }
+
+    form.chat-form input {
+      flex: 1;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      color: var(--text);
+      border-radius: 0.5rem;
+      padding: 0.75rem 0.9rem;
+      font-size: 0.95rem;
+    }
+
+    form.chat-form button { width: auto; padding: 0 1.25rem; }
+
+    @media (min-width: 768px) {
+      .layout { flex-direction: row; }
+      aside.sidebar {
+        width: 310px;
+        flex-shrink: 0;
+        border-bottom: none;
+        border-right: 1px solid var(--border);
+      }
+      main.chat-area { padding: 2rem; }
+    }
+  </style>
+</head>
+<body>
+  <div class="layout">
+    <aside class="sidebar" aria-label="Gerenciamento de documentos">
+      <h2>Documentos</h2>
+      <div class="metric-box">
+        <div class="metric-label">Documentos carregados</div>
+        <div class="metric-value" id="doc-count">0</div>
+      </div>
+
+      <div id="sidebar-feedback" class="feedback" role="status"></div>
+
+      <div class="dropzone" id="dropzone">
+        <p>Arraste e solte os PDFs aqui</p>
+        <small>Limite de 20 MB por arquivo • PDF</small>
+        <input type="file" id="file-input" accept=".pdf,application/pdf" multiple hidden />
+        <button type="button" class="btn btn-secondary" id="select-files-btn">Selecionar arquivos</button>
+      </div>
+
+      <div id="selected-files-info" style="font-size: 0.8rem; color: var(--muted);"></div>
+      <button type="button" class="btn" id="upload-btn" disabled>Adicionar documentos</button>
+
+      <div>
+        <strong style="font-size: 0.85rem;">Documentos disponíveis:</strong>
+        <ul class="doc-list" id="doc-list" style="margin-top: 0.45rem;">
+          <li>Nenhum documento enviado ainda.</li>
+        </ul>
+      </div>
+    </aside>
+
+    <main class="chat-area">
+      <header class="chat-header">
+        <h1>📚 Assistente de Documentos PDF</h1>
+        <p>Faça perguntas sobre os seus PDFs e receba respostas com citação da página.</p>
+      </header>
+
+      <section class="messages" id="messages" aria-live="polite"></section>
+
+      <form class="chat-form" id="chat-form">
+        <input
+          type="text"
+          id="question-input"
+          placeholder="Faça uma pergunta sobre os documentos..."
+          aria-label="Pergunta sobre os documentos"
+          required
+        />
+        <button type="submit" class="btn" id="send-btn">Enviar</button>
+      </form>
+    </main>
+  </div>
+
+  <script>
+    const docCountEl = document.getElementById("doc-count");
+    const docListEl = document.getElementById("doc-list");
+    const feedbackEl = document.getElementById("sidebar-feedback");
+    const dropzoneEl = document.getElementById("dropzone");
+    const fileInputEl = document.getElementById("file-input");
+    const selectFilesBtn = document.getElementById("select-files-btn");
+    const selectedInfoEl = document.getElementById("selected-files-info");
+    const uploadBtn = document.getElementById("upload-btn");
+    const messagesEl = document.getElementById("messages");
+    const chatForm = document.getElementById("chat-form");
+    const questionInput = document.getElementById("question-input");
+    const sendBtn = document.getElementById("send-btn");
+
+    let selectedFiles = [];
+
+    function showFeedback(type, text) {
+      feedbackEl.className = `feedback ${type}`;
+      feedbackEl.textContent = text;
+    }
+
+    function renderDocuments(docs) {
+      docCountEl.textContent = docs.length;
+      docListEl.innerHTML = "";
+      if (!docs.length) {
+        docListEl.innerHTML = "<li>Nenhum documento enviado ainda.</li>";
+        return;
+      }
+      docs.forEach((name) => {
+        const li = document.createElement("li");
+        const code = document.createElement("code");
+        code.textContent = name;
+        li.appendChild(code);
+        docListEl.appendChild(li);
+      });
+    }
+
+    async function loadStatus() {
+      try {
+        const res = await fetch("/api/status");
+        const data = await res.json();
+        if (res.ok) renderDocuments(data.documentos || []);
+      } catch {
+        // Silencioso na inicialização
+      }
+    }
+
+    function setFiles(files) {
+      selectedFiles = Array.from(files).filter((f) => f.name.toLowerCase().endsWith(".pdf"));
+      if (selectedFiles.length) {
+        selectedInfoEl.textContent = `${selectedFiles.length} arquivo(s) selecionado(s): ${selectedFiles.map((f) => f.name).join(", ")}`;
+        uploadBtn.disabled = false;
+      } else {
+        selectedInfoEl.textContent = "";
+        uploadBtn.disabled = true;
+      }
+    }
+
+    selectFilesBtn.addEventListener("click", () => fileInputEl.click());
+    fileInputEl.addEventListener("change", (e) => setFiles(e.target.files));
+
+    dropzoneEl.addEventListener("dragover", (e) => {
+      e.preventDefault();
+      dropzoneEl.classList.add("dragover");
+    });
+    dropzoneEl.addEventListener("dragleave", () => dropzoneEl.classList.remove("dragover"));
+    dropzoneEl.addEventListener("drop", (e) => {
+      e.preventDefault();
+      dropzoneEl.classList.remove("dragover");
+      setFiles(e.dataTransfer.files);
+    });
+
+    uploadBtn.addEventListener("click", async () => {
+      if (!selectedFiles.length) return;
+      uploadBtn.disabled = true;
+      uploadBtn.textContent = "Processando...";
+
+      const formData = new FormData();
+      selectedFiles.forEach((f) => formData.append("arquivos", f));
+
+      try {
+        const res = await fetch("/api/upload", { method: "POST", body: formData });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || "Erro ao processar PDFs.");
+        renderDocuments(data.documentos || []);
+        showFeedback("success", `Pronto para uso: ${(data.adicionados || []).join(", ")}`);
+        fileInputEl.value = "";
+        setFiles([]);
+      } catch (err) {
+        showFeedback("error", err.message);
+      } finally {
+        uploadBtn.textContent = "Adicionar documentos";
+        uploadBtn.disabled = selectedFiles.length === 0;
+      }
+    });
+
+    function appendMessage(role, text, sources = []) {
+      const box = document.createElement("article");
+      box.className = `msg ${role}`;
+      const p = document.createElement("p");
+      p.textContent = text;
+      box.appendChild(p);
+
+      if (role === "assistant" && sources.length) {
+        const details = document.createElement("details");
+        details.className = "sources";
+        const summary = document.createElement("summary");
+        summary.textContent = `Fontes consultadas (${sources.length} trechos)`;
+        details.appendChild(summary);
+
+        sources.forEach((src, i) => {
+          const item = document.createElement("div");
+          item.className = "source-item";
+          const title = document.createElement("strong");
+          title.textContent = `${i + 1}. Página ${src.pagina} (relevância: ${Math.round(src.relevancia * 100)}%)`;
+          const snippet = document.createElement("p");
+          snippet.textContent = src.trecho;
+          item.appendChild(title);
+          item.appendChild(snippet);
+          details.appendChild(item);
+        });
+        box.appendChild(details);
+      }
+
+      messagesEl.appendChild(box);
+      messagesEl.scrollTop = messagesEl.scrollHeight;
+      return box;
+    }
+
+    chatForm.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const pergunta = questionInput.value.trim();
+      if (!pergunta) return;
+
+      appendMessage("user", pergunta);
+      questionInput.value = "";
+      sendBtn.disabled = true;
+      const loadingMsg = appendMessage("assistant", "Consultando documentos...");
+
+      try {
+        const res = await fetch("/api/perguntar", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ pergunta }),
+        });
+        const data = await res.json();
+        loadingMsg.remove();
+        if (!res.ok) throw new Error(data.detail || "Erro ao consultar documentos.");
+        appendMessage("assistant", data.resposta, data.fontes || []);
+      } catch (err) {
+        loadingMsg.remove();
+        appendMessage("assistant", `Erro: ${err.message}`);
+      } finally {
+        sendBtn.disabled = false;
+        questionInput.focus();
+      }
+    });
+
+    loadStatus();
+  </script>
+</body>
+</html>

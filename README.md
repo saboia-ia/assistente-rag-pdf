@@ -54,8 +54,9 @@ git clone https://github.com/saboia-ia/assistente-rag-pdf.git
 cd assistente-rag-pdf
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
-pip install -r requirements.txt
+pip install -r requirements-local.txt
 ```
+*(Para deploy na Vercel, o arquivo `requirements.txt` mantém apenas as dependências leves de produção: FastAPI + PyMuPDF + Google GenAI + Supabase.)*
 
 ### 2. Configurar variáveis de ambiente
 ```powershell

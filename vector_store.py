@@ -4,7 +4,6 @@ from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from pathlib import Path
 
-import chromadb
 from supabase import Client, create_client
 
 from config import settings
@@ -45,6 +44,10 @@ class VectorStore(ABC):
     def contar(self) -> int:
         """Retorna a quantidade total de chunks armazenados."""
 
+    @abstractmethod
+    def listar_documentos(self) -> list[str]:
+        """Retorna a lista ordenada dos nomes de documentos indexados."""
+
 
 class ChromaStore(VectorStore):
     """Implementação persistida em disco usando ChromaDB local."""
@@ -54,6 +57,8 @@ class ChromaStore(VectorStore):
         persist_dir: Path = settings.chroma_dir,
         collection_name: str = settings.chroma_collection_name,
     ) -> None:
+        import chromadb
+
         self.persist_dir = Path(persist_dir)
         self.collection_name = collection_name
         self.persist_dir.mkdir(parents=True, exist_ok=True)
@@ -141,6 +146,12 @@ class ChromaStore(VectorStore):
         """Retorna o total de chunks persistidos na coleção."""
         return self._obter_colecao().count()
 
+    def listar_documentos(self) -> list[str]:
+        """Retorna os nomes distintos de documentos armazenados no ChromaDB."""
+        dados = self._obter_colecao().get(include=["metadatas"])
+        metas = dados.get("metadatas") or []
+        return sorted({str(m.get("document", "")) for m in metas if m and m.get("document")})
+
 
 class SupabaseStore(VectorStore):
     """Implementação remota usando Supabase Postgres com pgvector."""
@@ -227,6 +238,12 @@ class SupabaseStore(VectorStore):
             .execute()
         )
         return int(resposta.count or 0)
+
+    def listar_documentos(self) -> list[str]:
+        """Retorna os nomes distintos de documentos armazenados no Supabase."""
+        resposta = self._client.table(self.table_name).select("documento").execute()
+        linhas = resposta.data or []
+        return sorted({str(linha["documento"]) for linha in linhas if linha.get("documento")})
 
 
 def criar_vector_store(provedor: str | None = None) -> VectorStore:
