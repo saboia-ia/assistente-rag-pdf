@@ -1,0 +1,30 @@
+# Variáveis de ambiente e segredos
+.env
+.env.*
+!.env.example
+
+# Banco vetorial local (ChromaDB)
+chroma_db/
+
+# PDFs locais enviados para teste (mantém apenas a estrutura da pasta)
+data/pdfs/*.pdf
+!data/pdfs/.gitkeep
+
+# Ambientes virtuais e cache Python
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Logs e temporários
+*.log
+*.tmp
+logs/
+
+# Ferramentas de agente e IDEs
+.agents/
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
