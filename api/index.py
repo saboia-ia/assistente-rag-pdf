@@ -15,10 +15,6 @@ ROOT_DIR = Path(__file__).resolve().parent.parent
 if str(ROOT_DIR) not in sys.path:
     sys.path.insert(0, str(ROOT_DIR))
 
-from ingestion import PDFIngestionError
-from rag import LLMServiceError, RAGPipeline
-from vector_store import criar_vector_store
-
 MAX_UPLOAD_BYTES = 20 * 1024 * 1024  # 20 MB
 MAX_PERGUNTAS_POR_JANELA = int(os.getenv("MAX_QUESTIONS_PER_VISITOR", "10"))
 MAX_UPLOADS_POR_JANELA = int(os.getenv("MAX_UPLOADS_PER_VISITOR", "5"))
@@ -37,8 +33,11 @@ class PerguntaPayload(BaseModel):
 
 
 @lru_cache(maxsize=1)
-def obter_pipeline() -> RAGPipeline:
+def obter_pipeline():
     """Mantém o pipeline RAG inicializado em memória entre chamadas quentes."""
+    from rag import RAGPipeline
+    from vector_store import criar_vector_store
+
     return RAGPipeline(vector_store=criar_vector_store())
 
 
@@ -78,6 +77,12 @@ def _registrar_acao(
     return max(0, limite - len(tabela[ip]))
 
 
+@app.get("/api/health")
+def health() -> dict:
+    """Endpoint mínimo para confirmar que o FastAPI subiu na Vercel."""
+    return {"status": "ok"}
+
+
 @app.get("/api/status")
 def obter_status(request: Request) -> dict:
     """Retorna documentos indexados e cota restante do visitante."""
@@ -92,7 +97,7 @@ def obter_status(request: Request) -> dict:
             "limite_perguntas": MAX_PERGUNTAS_POR_JANELA,
         }
     except Exception as exc:
-        raise HTTPException(status_code=500, detail=str(exc)) from exc
+        raise HTTPException(status_code=500, detail=f"{type(exc).__name__}: {exc}") from exc
 
 
 @app.post("/api/upload")
@@ -101,6 +106,8 @@ async def enviar_pdfs(
     arquivos: list[UploadFile] = File(...),
 ) -> dict:
     """Recebe PDFs, extrai texto em /tmp e indexa no banco vetorial."""
+    from ingestion import PDFIngestionError
+
     if not arquivos:
         raise HTTPException(status_code=400, detail="Nenhum arquivo enviado.")
 
@@ -151,6 +158,8 @@ async def enviar_pdfs(
 @app.post("/api/perguntar")
 def perguntar(request: Request, payload: PerguntaPayload) -> dict:
     """Responde uma pergunta com base nos PDFs indexados respeitando o limite por visitante."""
+    from rag import LLMServiceError
+
     texto_pergunta = payload.pergunta.strip()
     if not texto_pergunta:
         raise HTTPException(status_code=400, detail="A pergunta não pode estar vazia.")
