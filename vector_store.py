@@ -48,6 +48,10 @@ class VectorStore(ABC):
     def listar_documentos(self) -> list[str]:
         """Retorna a lista ordenada dos nomes de documentos indexados."""
 
+    @abstractmethod
+    def remover_documento(self, nome_documento: str) -> None:
+        """Remove todos os chunks pertencentes a um documento específico."""
+
 
 class ChromaStore(VectorStore):
     """Implementação persistida em disco usando ChromaDB local."""
@@ -152,6 +156,10 @@ class ChromaStore(VectorStore):
         metas = dados.get("metadatas") or []
         return sorted({str(m.get("document", "")) for m in metas if m and m.get("document")})
 
+    def remover_documento(self, nome_documento: str) -> None:
+        """Remove todos os chunks de um documento específico no ChromaDB."""
+        self._obter_colecao().delete(where={"document": nome_documento})
+
 
 class SupabaseStore(VectorStore):
     """Implementação remota usando Supabase Postgres com pgvector."""
@@ -244,6 +252,10 @@ class SupabaseStore(VectorStore):
         resposta = self._client.table(self.table_name).select("documento").execute()
         linhas = resposta.data or []
         return sorted({str(linha["documento"]) for linha in linhas if linha.get("documento")})
+
+    def remover_documento(self, nome_documento: str) -> None:
+        """Remove todos os chunks de um documento específico no Supabase."""
+        self._client.table(self.table_name).delete().eq("documento", nome_documento).execute()
 
 
 def criar_vector_store(provedor: str | None = None) -> VectorStore:

@@ -102,8 +102,20 @@
     .feedback.success { display: block; background: var(--success-bg); color: var(--success-text); }
     .feedback.error { display: block; background: var(--error-bg); color: var(--error-text); }
 
-    .doc-list { list-style: none; display: flex; flex-direction: column; gap: 0.35rem; font-size: 0.85rem; color: var(--muted); }
-    .doc-list code { background: var(--surface-alt); padding: 0.15rem 0.4rem; border-radius: 0.25rem; color: var(--text); }
+    .doc-list { list-style: none; display: flex; flex-direction: column; gap: 0.4rem; font-size: 0.85rem; color: var(--muted); }
+    .doc-list li { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; }
+    .doc-list code { background: var(--surface-alt); padding: 0.15rem 0.4rem; border-radius: 0.25rem; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .btn-remove {
+      background: transparent;
+      border: 1px solid var(--border);
+      color: var(--muted);
+      border-radius: 0.3rem;
+      padding: 0.1rem 0.45rem;
+      font-size: 0.8rem;
+      cursor: pointer;
+      flex-shrink: 0;
+    }
+    .btn-remove:hover { color: var(--error-text); border-color: var(--accent); }
 
     main.chat-area {
       flex: 1;
@@ -277,9 +289,31 @@
         const li = document.createElement("li");
         const code = document.createElement("code");
         code.textContent = name;
+        const removeBtn = document.createElement("button");
+        removeBtn.type = "button";
+        removeBtn.className = "btn-remove";
+        removeBtn.textContent = "×";
+        removeBtn.title = `Remover ${name}`;
+        removeBtn.setAttribute("aria-label", `Remover ${name}`);
+        removeBtn.addEventListener("click", () => removeDocument(name, removeBtn));
         li.appendChild(code);
+        li.appendChild(removeBtn);
         docListEl.appendChild(li);
       });
+    }
+
+    async function removeDocument(name, btn) {
+      btn.disabled = true;
+      try {
+        const res = await fetch(`/api/documentos/${encodeURIComponent(name)}`, { method: "DELETE" });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || "Erro ao remover documento.");
+        renderDocuments(data.documentos || []);
+        showFeedback("success", `Documento removido: ${name}`);
+      } catch (err) {
+        showFeedback("error", err.message);
+        btn.disabled = false;
+      }
     }
 
     async function loadStatus() {

@@ -162,6 +162,27 @@ async def enviar_pdfs(
     }
 
 
+@app.delete("/api/documentos/{nome_documento}")
+def remover_documento(nome_documento: str) -> dict:
+    """Remove todos os trechos de um documento específico do banco vetorial."""
+    nome_seguro = Path(nome_documento).name
+    if not nome_seguro:
+        raise HTTPException(status_code=400, detail="Nome de documento inválido.")
+
+    pipeline = obter_pipeline()
+    try:
+        pipeline.vector_store.remover_documento(nome_seguro)
+        documentos = pipeline.vector_store.listar_documentos()
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"{type(exc).__name__}: {exc}") from exc
+
+    return {
+        "removido": nome_seguro,
+        "documentos": documentos,
+        "total_documentos": len(documentos),
+    }
+
+
 @app.post("/api/perguntar")
 def perguntar(request: Request, payload: PerguntaPayload) -> dict:
     """Responde uma pergunta com base nos PDFs indexados respeitando o limite por visitante."""
