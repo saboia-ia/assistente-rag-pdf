@@ -9,13 +9,14 @@ import tempfile
 import time
 
 from fastapi import FastAPI, File, HTTPException, Request, UploadFile
+from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
 if str(ROOT_DIR) not in sys.path:
     sys.path.insert(0, str(ROOT_DIR))
 
-MAX_UPLOAD_BYTES = 20 * 1024 * 1024  # 20 MB
+MAX_UPLOAD_BYTES = 4 * 1024 * 1024  # 4 MB (limite seguro para Vercel Serverless)
 MAX_PERGUNTAS_POR_JANELA = int(os.getenv("MAX_QUESTIONS_PER_VISITOR", "10"))
 MAX_UPLOADS_POR_JANELA = int(os.getenv("MAX_UPLOADS_PER_VISITOR", "5"))
 JANELA_SEGUNDOS = 3600  # 1 hora
@@ -77,6 +78,12 @@ def _registrar_acao(
     return max(0, limite - len(tabela[ip]))
 
 
+@app.get("/")
+def home() -> FileResponse:
+    """Serve a interface web localmente (na Vercel, o vercel.json roteia /)."""
+    return FileResponse(ROOT_DIR / "public" / "index.html")
+
+
 @app.get("/api/health")
 def health() -> dict:
     """Endpoint mínimo para confirmar que o FastAPI subiu na Vercel."""
@@ -135,7 +142,7 @@ async def enviar_pdfs(
             if len(conteudo) > MAX_UPLOAD_BYTES:
                 raise HTTPException(
                     status_code=400,
-                    detail=f"O arquivo '{nome_seguro}' excede o limite de 20 MB.",
+                    detail=f"O arquivo '{nome_seguro}' excede o limite de 4 MB.",
                 )
 
             caminho_temp = Path(pasta_temp) / nome_seguro

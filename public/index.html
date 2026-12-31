@@ -195,7 +195,7 @@
 
       <div class="dropzone" id="dropzone">
         <p>Arraste e solte os PDFs aqui</p>
-        <small>Limite de 20 MB por arquivo • PDF</small>
+        <small>Limite de 4 MB por arquivo • PDF</small>
         <input type="file" id="file-input" accept=".pdf,application/pdf" multiple hidden />
         <button type="button" class="btn btn-secondary" id="select-files-btn">Selecionar arquivos</button>
       </div>
@@ -330,8 +330,10 @@
 
       try {
         const res = await fetch("/api/upload", { method: "POST", body: formData });
-        const data = await res.json();
-        if (!res.ok) throw new Error(data.detail || "Erro ao processar PDFs.");
+        const raw = await res.text();
+        let data = {};
+        try { data = JSON.parse(raw); } catch { data = { detail: raw }; }
+        if (!res.ok) throw new Error(data.detail || `Erro ao processar PDFs (${res.status}).`);
         renderDocuments(data.documentos || []);
         showFeedback("success", `Pronto para uso: ${(data.adicionados || []).join(", ")}`);
         fileInputEl.value = "";
